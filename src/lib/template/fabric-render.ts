@@ -373,24 +373,20 @@ export async function applyModifications(
   canvas.requestRenderAll();
 }
 
-export function collectFontFamilies(
-  canvas: fabric.StaticCanvas | fabric.Canvas,
-): string[] {
-  const families = new Set<string>();
-  for (const obj of canvas.getObjects()) {
-    if (hasText(obj) && obj.fontFamily) families.add(obj.fontFamily);
-  }
-  return [...families];
-}
-
-export async function ensureFontsLoaded(families: string[]) {
+// Load the exact faces (style + weight) a document uses. This has to happen
+// BEFORE the layers are created: Fabric measures text on creation and caches the
+// glyph widths, so a late font would keep the fallback font's line breaks.
+async function ensureDocFontsLoaded(doc: TemplateDoc) {
   if (typeof document === "undefined" || !document.fonts) return;
-  await Promise.all(
-    families.map((family) =>
-      document.fonts.load(`16px "${family}"`).catch(() => undefined),
-    ),
-  );
+  const objects = Array.isArray(doc.fabric.objects) ? doc.fabric.objects : [];
+  const fonts = new Set<string>();
+  for (const o of objects as Record<string, unknown>[]) {
+    if (typeof o?.fontFamily !== "string" || !o.fontFamily) continue;
+    fonts.add(`${o.fontStyle || "normal"} ${o.fontWeight || "normal"} 16px "${o.fontFamily}"`);
+  }
+  await Promise.all([...fonts].map((f) => document.fonts.load(f).catch(() => undefined)));
   await document.fonts.ready;
+  fabric.cache.clearFontCache();
 }
 
 export async function loadDocIntoCanvas(
@@ -419,8 +415,8 @@ export async function renderTemplatePreview(
     height: doc.canvas.height,
     enableRetinaScaling: false,
   });
+  await ensureDocFontsLoaded(doc);
   await loadDocIntoCanvas(canvas, doc);
-  await ensureFontsLoaded(collectFontFamilies(canvas));
   canvas.renderAll();
   const dataUrl = canvas.toDataURL({ format: "png", multiplier, quality: 0.9 });
   canvas.dispose();
@@ -467,10 +463,11 @@ export async function renderTemplateToDataURL(
     enableRetinaScaling: false,
   });
 
+  // Also when empty, so the previous job's fonts don't leak into this one.
+  await injectFontFaceCss(options.fontFaceCss ?? "");
+  await ensureDocFontsLoaded(doc);
   await loadDocIntoCanvas(canvas, doc);
   await applyModifications(canvas, modifications);
-  if (options.fontFaceCss) await injectFontFaceCss(options.fontFaceCss);
-  await ensureFontsLoaded(collectFontFamilies(canvas));
 
   canvas.renderAll();
 

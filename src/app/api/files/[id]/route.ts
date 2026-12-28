@@ -12,8 +12,8 @@ type Ctx = { params: Promise<{ id: string }> };
 async function callerId(req: Request): Promise<string | null> {
   const sid = await sessionUserId();
   if (sid) return sid;
-  const user = await authenticateApiKey(req.headers.get("authorization"));
-  return user?.id ?? null;
+  const identity = await authenticateApiKey(req.headers.get("authorization"));
+  return identity?.user.id ?? null;
 }
 
 // MIME types we serve inline (raster images safe to render in-page). Anything

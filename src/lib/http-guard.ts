@@ -1,5 +1,7 @@
 import { lookup } from "node:dns/promises";
-import { Agent } from "undici";
+// fetch must come from the same undici as Agent: Node's built-in fetch rejects
+// dispatchers of another undici version.
+import { Agent, fetch } from "undici";
 
 // Guards server-side fetches of user-supplied URLs (template image_url, webhook
 // targets) against SSRF: only http(s) on standard ports, and the resolved host
@@ -75,7 +77,7 @@ export interface SafeImage {
 function makeSsrfSafeAgent() {
   return new Agent({
     connect: {
-      lookup: (hostname, _opts, callback) => {
+      lookup: (hostname, opts, callback) => {
         lookup(hostname, { all: true })
           .then((results) => {
             if (results.length === 0) {
@@ -87,6 +89,11 @@ function makeSsrfSafeAgent() {
                 callback(new Error(`Blocked host address: ${address}`), "", family);
                 return;
               }
+            }
+            // Node asks for all addresses when it may race IPv4 and IPv6.
+            if (opts.all) {
+              callback(null, results);
+              return;
             }
             const { address, family } = results[0];
             callback(null, address, family);
@@ -111,7 +118,6 @@ export async function safeFetchImage(
     const res = await fetch(url, {
       redirect: "manual",
       signal: AbortSignal.timeout(timeoutMs),
-      // @ts-expect-error — Node.js fetch accepts undici dispatcher
       dispatcher: makeSsrfSafeAgent(),
     });
     if (!res.ok || !res.body) return null;
@@ -151,7 +157,6 @@ export async function safePostWebhook(
     body: JSON.stringify(body),
     redirect: "manual",
     signal: AbortSignal.timeout(opts.timeoutMs ?? 10_000),
-    // @ts-expect-error — Node.js fetch accepts undici dispatcher
     dispatcher: makeSsrfSafeAgent(),
   });
 }

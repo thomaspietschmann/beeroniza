@@ -38,6 +38,7 @@ That's it.
 - **Placeholder system** — text, image, and color placeholders per layer
 - **Web UI** with download button — no coding required to generate images
 - **REST API** with API key authentication — asynchronous job queue, optional webhooks
+- **Agent-ready** — AI agents can design templates and see previews via the REST API or the built-in MCP server (`/api/mcp`)
 - **Pixel-perfect output** — editor preview and server renderer use the exact same engine and fonts
 - **16 bundled font families** (Inter, Roboto, Montserrat, Playfair Display, JetBrains Mono, and more) — served locally, no external CDN
 - **Custom font upload** — bring your own typefaces
@@ -87,7 +88,7 @@ Open [http://localhost:3000](http://localhost:3000) and sign in with the default
 | | |
 |---|---|
 | **Email** | `admin@example.org` |
-| **Password** | `123456` |
+| **Password** | `123456`, or the value of `SEED_ADMIN_PASSWORD` if set before the first start |
 
 > **Important:** Change the password before you expose the instance to the internet.
 

@@ -1,4 +1,5 @@
 import { env } from "./env";
+import { AUTHORING_GUIDE } from "./template/authoring";
 
 // OpenAPI 3.1 description of the public REST API. Served at
 // /api/v1/openapi.json and rendered as classic docs at /api-docs. Designed so
@@ -38,6 +39,175 @@ export function buildOpenApiSpec() {
                       templates: {
                         type: "array",
                         items: { $ref: "#/components/schemas/Template" },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            "401": { $ref: "#/components/responses/Unauthorized" },
+          },
+        },
+        post: {
+          summary: "Create a template",
+          description: "Requires an API key with template write access.\n\n" + AUTHORING_GUIDE,
+          security: [{ bearerAuth: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  allOf: [
+                    { $ref: "#/components/schemas/TemplateInput" },
+                    { type: "object", required: ["name", "width", "height"] },
+                  ],
+                },
+              },
+            },
+          },
+          responses: {
+            "201": { $ref: "#/components/responses/SavedTemplate" },
+            "400": { $ref: "#/components/responses/BadRequest" },
+            "401": { $ref: "#/components/responses/Unauthorized" },
+            "403": { $ref: "#/components/responses/ReadOnlyKey" },
+          },
+        },
+      },
+      "/api/v1/templates/{id}": {
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        get: {
+          summary: "Get a template with its layers",
+          security: [{ bearerAuth: [] }],
+          responses: {
+            "200": {
+              description: "Template",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: { template: { $ref: "#/components/schemas/TemplateDetail" } },
+                  },
+                },
+              },
+            },
+            "401": { $ref: "#/components/responses/Unauthorized" },
+            "404": { description: "Not found" },
+          },
+        },
+        patch: {
+          summary: "Change a template",
+          description:
+            "Only the given fields change; `objects` replaces all layers. Requires an API " +
+            "key with template write access.",
+          security: [{ bearerAuth: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  allOf: [
+                    { $ref: "#/components/schemas/TemplateInput" },
+                    {
+                      type: "object",
+                      properties: {
+                        expected_updated_at: {
+                          type: "string",
+                          format: "date-time",
+                          description: "`updated_at` you last saw. Fails with 409 if it changed.",
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          },
+          responses: {
+            "200": { $ref: "#/components/responses/SavedTemplate" },
+            "400": { $ref: "#/components/responses/BadRequest" },
+            "401": { $ref: "#/components/responses/Unauthorized" },
+            "403": { $ref: "#/components/responses/ReadOnlyKey" },
+            "404": { description: "Not found" },
+            "409": { description: "Being edited by someone else, or changed in the meantime" },
+          },
+        },
+      },
+      "/api/v1/previews": {
+        post: {
+          summary: "Preview a template or draft",
+          description:
+            "Returns the rendered image directly and stores nothing. Pass `template_id`, a " +
+            "draft (`width`, `height`, `objects`), or both to try changes on a saved template. " +
+            "Unfilled placeholders show their defaults. Limited to 60 requests per minute.",
+          security: [{ bearerAuth: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  allOf: [
+                    { $ref: "#/components/schemas/TemplateInput" },
+                    {
+                      type: "object",
+                      properties: {
+                        template_id: { type: "string" },
+                        modifications: {
+                          type: "array",
+                          items: { $ref: "#/components/schemas/Modification" },
+                        },
+                        format: { type: "string", enum: ["png", "jpg", "webp"], default: "png" },
+                        max_width: { type: "integer", default: 1000, minimum: 16, maximum: 8000 },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description: "The image",
+              headers: {
+                "X-Beeroniza-Warnings": {
+                  description: "JSON array, e.g. unknown fonts or images that failed to load",
+                  schema: { type: "string" },
+                },
+              },
+              content: {
+                "image/png": { schema: { type: "string", format: "binary" } },
+                "image/jpeg": { schema: { type: "string", format: "binary" } },
+                "image/webp": { schema: { type: "string", format: "binary" } },
+              },
+            },
+            "400": { $ref: "#/components/responses/BadRequest" },
+            "401": { $ref: "#/components/responses/Unauthorized" },
+            "404": { description: "Template not found" },
+            "422": { description: "The layers could not be rendered" },
+            "429": { description: "Rate limit reached or renderer busy" },
+          },
+        },
+      },
+      "/api/v1/fonts": {
+        get: {
+          summary: "List usable font families",
+          security: [{ bearerAuth: [] }],
+          responses: {
+            "200": {
+              description: "Fonts",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: {
+                      fonts: {
+                        type: "array",
+                        items: {
+                          type: "object",
+                          properties: {
+                            family: { type: "string" },
+                            category: { type: "string" },
+                          },
+                        },
                       },
                     },
                   },
@@ -198,6 +368,21 @@ export function buildOpenApiSpec() {
       responses: {
         Unauthorized: { description: "Invalid or missing API key" },
         BadRequest: { description: "Invalid request" },
+        ReadOnlyKey: { description: "The API key has no template write access" },
+        SavedTemplate: {
+          description: "The saved template",
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  template: { $ref: "#/components/schemas/TemplateDetail" },
+                  warnings: { type: "array", items: { type: "string" } },
+                },
+              },
+            },
+          },
+        },
       },
       schemas: {
         Placeholder: {
@@ -222,6 +407,35 @@ export function buildOpenApiSpec() {
               items: { $ref: "#/components/schemas/Placeholder" },
             },
           },
+        },
+        TemplateInput: {
+          type: "object",
+          properties: {
+            name: { type: "string" },
+            platform: { type: ["string", "null"], description: "Group in the template list." },
+            format_label: { type: ["string", "null"] },
+            width: { type: "integer", maximum: 8000 },
+            height: { type: "integer", maximum: 8000 },
+            background_color: { type: "string" },
+            objects: {
+              type: "array",
+              description: "Fabric.js layers, bottom to top.",
+              items: { type: "object", required: ["type"], additionalProperties: true },
+            },
+          },
+        },
+        TemplateDetail: {
+          allOf: [
+            { $ref: "#/components/schemas/Template" },
+            { $ref: "#/components/schemas/TemplateInput" },
+            {
+              type: "object",
+              properties: {
+                updated_at: { type: "string", format: "date-time" },
+                editor_url: { type: "string", format: "uri" },
+              },
+            },
+          ],
         },
         Modification: {
           type: "object",

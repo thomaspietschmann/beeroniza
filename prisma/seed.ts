@@ -39,19 +39,22 @@ async function seedBundledFonts() {
   );
 }
 
-// Development admin account. Bypasses the 8-char registration rule on purpose.
+// First admin account of an empty instance. The seed runs on every container
+// start, so it must not bring this account back once other users exist.
+// The default password bypasses the 8-char registration rule on purpose; public
+// instances should set SEED_ADMIN_PASSWORD before the first start.
 async function seedAdminUser() {
   const email = "admin@example.org";
-  const existing = await prisma.user.findUnique({ where: { email } });
-  if (existing) {
-    console.log(`Seed: admin user ${email} already exists.`);
+  if ((await prisma.user.count()) > 0) {
+    console.log("Seed: users exist, no admin user created.");
     return;
   }
+  const password = process.env.SEED_ADMIN_PASSWORD || "123456";
   const user = await prisma.user.create({
     data: {
       email,
       name: "Admin",
-      passwordHash: await hashPassword("123456"),
+      passwordHash: await hashPassword(password),
       role: "ADMIN",
     },
   });
@@ -67,7 +70,7 @@ async function seedAdminUser() {
       data: t.data,
     })),
   });
-  console.log(`Seed: created admin user ${email} (password: 123456) with ${starters.length} starter templates.`);
+  console.log(`Seed: created admin user ${email} with ${starters.length} starter templates.`);
 }
 
 async function main() {

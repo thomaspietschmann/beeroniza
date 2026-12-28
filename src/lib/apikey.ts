@@ -24,11 +24,16 @@ export function generateApiKey(): {
   };
 }
 
-// Validates an Authorization header (or raw token) and returns the owning user,
-// or null. Rejects revoked and expired keys.
+export interface ApiKeyIdentity {
+  user: User;
+  canWrite: boolean;
+}
+
+// Validates an Authorization header (or raw token) and returns the owning user
+// plus the key's permissions, or null. Rejects revoked and expired keys.
 export async function authenticateApiKey(
   authHeader: string | null,
-): Promise<User | null> {
+): Promise<ApiKeyIdentity | null> {
   if (!authHeader) return null;
   const match = authHeader.match(/^Bearer\s+(.+)$/i);
   const token = (match ? match[1] : authHeader).trim();
@@ -46,5 +51,5 @@ export async function authenticateApiKey(
     .update({ where: { id: key.id }, data: { lastUsedAt: new Date() } })
     .catch(() => undefined);
 
-  return key.user;
+  return { user: key.user, canWrite: key.canWrite };
 }

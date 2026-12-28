@@ -169,6 +169,9 @@ model ApiKey {
   prefix     String
   // SHA-256 hash of the full key. The plaintext key is shown exactly once.
   hashedKey  String    @unique
+  // Allows creating and changing the instance-wide templates. Off by default so
+  // a key handed out for rendering can never overwrite shared templates.
+  canWrite   Boolean   @default(false)
   lastUsedAt DateTime?
   revokedAt  DateTime?
   // Optional expiration. When set and in the past, the key is rejected.

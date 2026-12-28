@@ -12,15 +12,30 @@ import type { Modification, TemplateDoc } from "@/lib/template/schema";
 // per render. A warm page only needs a fresh page.evaluate(__bnzRender) per job
 // (each call builds and disposes its own canvas, so no per-render reset needed).
 
-let browserPromise: Promise<Browser> | null = null;
+// Next bundles route handlers and the instrumentation hook separately, so plain
+// module state would give the worker and the preview API a browser each. Keeping
+// it on globalThis makes them share one Chromium and one concurrency limit.
+interface RenderState {
+  browserPromise: Promise<Browser> | null;
+  permits: number;
+  permitWaiters: Array<() => void>;
+  idlePages: Page[];
+}
+
+export class RenderQueueFullError extends Error {
+  constructor() {
+    super("Render queue full — too many concurrent jobs");
+    this.name = "RenderQueueFullError";
+  }
+}
 
 async function getBrowser(): Promise<Browser> {
-  if (!browserPromise) {
-    browserPromise = chromium.launch({
+  if (!state.browserPromise) {
+    state.browserPromise = chromium.launch({
       args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
     });
   }
-  return browserPromise;
+  return state.browserPromise;
 }
 
 // Concurrency permits (decoupled from the warm-page stack) cap how many renders
@@ -29,25 +44,29 @@ const maxConcurrency = Math.max(1, env.workerConcurrency);
 // Hard cap on queued waiters: prevents unbounded in-memory accumulation when all
 // permits are held by hung renders.
 const maxWaiters = maxConcurrency * 8;
-let permits = maxConcurrency;
-const permitWaiters: Array<() => void> = [];
-const idlePages: Page[] = [];
+const globalForRender = globalThis as unknown as { bnzRenderState?: RenderState };
+const state: RenderState = (globalForRender.bnzRenderState ??= {
+  browserPromise: null,
+  permits: maxConcurrency,
+  permitWaiters: [],
+  idlePages: [],
+});
 
 function takePermit(): Promise<void> {
-  if (permits > 0) {
-    permits--;
+  if (state.permits > 0) {
+    state.permits--;
     return Promise.resolve();
   }
-  if (permitWaiters.length >= maxWaiters) {
-    return Promise.reject(new Error("Render queue full — too many concurrent jobs"));
+  if (state.permitWaiters.length >= maxWaiters) {
+    return Promise.reject(new RenderQueueFullError());
   }
-  return new Promise<void>((resolve) => permitWaiters.push(resolve));
+  return new Promise<void>((resolve) => state.permitWaiters.push(resolve));
 }
 
 function givePermit(): void {
-  const waiter = permitWaiters.shift();
+  const waiter = state.permitWaiters.shift();
   if (waiter) waiter();
-  else permits++;
+  else state.permits++;
 }
 
 async function createWarmPage(): Promise<Page> {
@@ -114,7 +133,7 @@ export async function renderImage(input: RenderInput): Promise<Buffer> {
   let page: Page | null = null;
   let reusable = false;
   try {
-    page = idlePages.pop() ?? (await createWarmPage());
+    page = state.idlePages.pop() ?? (await createWarmPage());
 
     const renderTimeout = new Promise<never>((_, reject) =>
       setTimeout(
@@ -161,7 +180,7 @@ export async function renderImage(input: RenderInput): Promise<Buffer> {
     return buffer;
   } finally {
     if (page) {
-      if (reusable) idlePages.push(page);
+      if (reusable) state.idlePages.push(page);
       else await page.close().catch(() => undefined);
     }
     givePermit();
@@ -169,10 +188,10 @@ export async function renderImage(input: RenderInput): Promise<Buffer> {
 }
 
 export async function closeBrowser(): Promise<void> {
-  idlePages.length = 0;
-  if (browserPromise) {
-    const browser = await browserPromise;
+  state.idlePages.length = 0;
+  if (state.browserPromise) {
+    const browser = await state.browserPromise;
     await browser.close();
-    browserPromise = null;
+    state.browserPromise = null;
   }
 }

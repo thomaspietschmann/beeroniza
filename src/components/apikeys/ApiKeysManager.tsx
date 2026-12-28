@@ -15,6 +15,7 @@ export interface ApiKeyItem {
   id: string;
   name: string;
   prefix: string;
+  canWrite: boolean;
   lastUsedAt: string | null;
   expiresAt: string | null;
   revokedAt: string | null;
@@ -85,6 +86,7 @@ export function ApiKeysManager({ keys }: { keys: ApiKeyItem[] }) {
   const [showCreate, setShowCreate] = useState(false);
   const [newName, setNewName] = useState("");
   const [newExpiry, setNewExpiry] = useState("");
+  const [newCanWrite, setNewCanWrite] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   // Rotate modal
@@ -124,12 +126,13 @@ export function ApiKeysManager({ keys }: { keys: ApiKeyItem[] }) {
       const data = await apiMutate<{ plaintext: string }>(
         "/api/api-keys",
         "POST",
-        { name: newName.trim(), expiresAt: expiryToIso(newExpiry) },
+        { name: newName.trim(), expiresAt: expiryToIso(newExpiry), canWrite: newCanWrite },
         "Failed to create key.",
       );
       setShowCreate(false);
       setNewName("");
       setNewExpiry("");
+      setNewCanWrite(false);
       setPlaintext(data.plaintext);
       setCopied(false);
       router.refresh();
@@ -227,6 +230,7 @@ export function ApiKeysManager({ keys }: { keys: ApiKeyItem[] }) {
                 <tr>
                   <th>Name</th>
                   <th>Key</th>
+                  <th>Templates</th>
                   <th>Created</th>
                   <th>Last used</th>
                   <th>Expires</th>
@@ -241,6 +245,7 @@ export function ApiKeysManager({ keys }: { keys: ApiKeyItem[] }) {
                     <tr key={k.id}>
                       <td className="fw-semibold">{k.name}</td>
                       <td className="bnz-mono small text-secondary">{maskPrefix(k.prefix)}</td>
+                      <td className="small text-secondary">{k.canWrite ? "Read & write" : "Read only"}</td>
                       <td className="small text-secondary">{formatDate(k.createdAt)}</td>
                       <td className="small text-secondary">{k.lastUsedAt ? formatRelativeTime(k.lastUsedAt) : "Never"}</td>
                       <td className="small text-secondary">{k.expiresAt ? formatDate(k.expiresAt) : "Never"}</td>
@@ -308,6 +313,17 @@ export function ApiKeysManager({ keys }: { keys: ApiKeyItem[] }) {
               <Form.Label>Expiry date (optional)</Form.Label>
               <Form.Control type="date" value={newExpiry} onChange={(e) => setNewExpiry(e.target.value)} />
               <Form.Text className="text-secondary">Leave empty for a key that never expires.</Form.Text>
+            </Form.Group>
+            <Form.Group className="mt-3" controlId="key-can-write">
+              <Form.Check
+                type="checkbox"
+                label="Allow creating and changing templates"
+                checked={newCanWrite}
+                onChange={(e) => setNewCanWrite(e.target.checked)}
+              />
+              <Form.Text className="text-secondary">
+                For agents that design templates. Applies to all shared templates of this instance.
+              </Form.Text>
             </Form.Group>
           </Modal.Body>
           <Modal.Footer>

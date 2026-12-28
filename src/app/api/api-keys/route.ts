@@ -11,6 +11,7 @@ export const GET = withUser(async (_req, userId) => {
       id: true,
       name: true,
       prefix: true,
+      canWrite: true,
       lastUsedAt: true,
       expiresAt: true,
       revokedAt: true,
@@ -25,6 +26,8 @@ const createSchema = z.object({
   name: z.string().min(1).max(120),
   // ISO date string or null/omitted for "never expires".
   expiresAt: z.string().datetime().nullish(),
+  // Allow this key to create and change templates.
+  canWrite: z.boolean().default(false),
 });
 
 export const POST = withUser(async (req, userId) => {
@@ -39,9 +42,10 @@ export const POST = withUser(async (req, userId) => {
       name: parsed.data.name,
       prefix,
       hashedKey,
+      canWrite: parsed.data.canWrite,
       expiresAt: parsed.data.expiresAt ? new Date(parsed.data.expiresAt) : null,
     },
-    select: { id: true, name: true, prefix: true, expiresAt: true, createdAt: true },
+    select: { id: true, name: true, prefix: true, canWrite: true, expiresAt: true, createdAt: true },
   });
 
   // The plaintext key is returned exactly once.
